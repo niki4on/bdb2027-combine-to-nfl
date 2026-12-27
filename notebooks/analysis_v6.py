@@ -254,6 +254,16 @@ for a_ in ax:
 plt.tight_layout(); plt.savefig("fig_position_stability_v6.png", dpi=130); plt.close()
 print("figures saved:", [f for f in os.listdir(".") if f.endswith(".png")])
 
+# %% [markdown]
+# ## 8. Plot data (so the figures can be redrawn outside Kaggle)
+# One line per player: Combine top speed, game top speed (yards per second) and position group. The labelled players of the main figure follow.
+
+# %%
+pts = ";".join("%.2f,%.2f,%s" % (a_, b_, g_) for a_, b_, g_ in zip(G.comb_top, G.game_top, G.grp))
+print("points sha256:", hashlib.sha256(pts.encode()).hexdigest(), "n =", len(G))
+for i_ in range(0, len(pts), 900): print("P%d:" % (i_ // 900) + pts[i_:i_ + 900])
+print("labelled:", "|".join("%s,%s,%.2f,%.2f" % (r_.display_name, r_.nfl_position, r_.comb_top, r_.game_top) for _, r_ in lab.iterrows()))
+
 # %%
 res = dict(seasons=SEAS.round(4).to_dict("records"), skill_stab=[SKSTAB, SKSTAB2], pilot=PILOT, n_players=int(len(G)), h1_rho=float(rho), h2=H2.round(4).to_dict("records"), stab=STAB, sens=SENS.round(4).to_dict("records"),
            examples_up=ex.head(8)[cols].round(3).to_dict("records"), examples_down=ex.tail(8)[cols].round(3).to_dict("records"))
