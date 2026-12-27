@@ -76,7 +76,7 @@ def adjust_for_context(df, col, cats, nums):
     """Remove what the play situation explains (grouped CV by player so a player never explains his own residual)."""
     X = pd.get_dummies(df[cats].astype(str))
     for c in nums: X[c] = pd.to_numeric(df[c], errors="coerce").astype(float)
-    X = X.fillna(X.median()); y = df[col].values
+    X = X.fillna(X.median()).fillna(0.0); y = df[col].values
     m = make_pipeline(StandardScaler(), RidgeCV(alphas=np.logspace(0, 4, 12)))
     p = cross_val_predict(m, X.values, y, cv=GroupKFold(5), groups=df.nfl_id.values)
     return y - p, 1 - ((y - p) ** 2).sum() / ((y - y.mean()) ** 2).sum()
