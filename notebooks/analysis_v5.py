@@ -235,11 +235,11 @@ print(U2.head(10).to_string(index=False))
 
 # %% [markdown]
 # ## 5. Hold-out by draft class
-# Cross-validation mixes classes. A stricter test: fit on the 2023 and 2024 classes, predict the 2025 class (players the model never saw, from a different year). Reported for both position groups.
+# Cross-validation mixes classes. A stricter test: leave one draft class out, fit on the other two, predict the held-out class (players the model never saw, from a different year). I first ran only the 2025 split, saw it, and then added the 2023 and 2024 splits so that no single split decides the result; all three are reported for both position groups.
 
 # %%
-def class_holdout(D, B, trk, ycol, label, boots=500):
-    tr = (D.draft_year < 2025).values; te = ~tr
+def class_holdout(D, B, trk, ycol, label, test_year=2025, boots=500):
+    te = (D.draft_year == test_year).values; tr = ~te
     y = D[ycol].values; mu, sd = y[tr].mean(), y[tr].std(); y = (y - mu) / sd
     pr = {}
     for name, cols in [("base", B), ("both", B + trk)]:
@@ -248,10 +248,13 @@ def class_holdout(D, B, trk, ycol, label, boots=500):
     yt = y[te]; rg = np.random.default_rng(9); d = []
     for _ in range(boots):
         i = rg.integers(0, len(yt), len(yt)); d.append(r2(yt[i], pr["both"][i]) - r2(yt[i], pr["base"][i]))
-    out = {"label": label, "n_train": int(tr.sum()), "n_test": int(te.sum()), "r2_base": round(r2(yt, pr["base"]), 3), "r2_both": round(r2(yt, pr["both"]), 3), "gain": round(r2(yt, pr["both"]) - r2(yt, pr["base"]), 3), "lo": round(float(np.percentile(d, 2.5)), 3), "hi": round(float(np.percentile(d, 97.5)), 3)}
+    out = {"label": label, "test_year": test_year, "n_train": int(tr.sum()), "n_test": int(te.sum()), "r2_base": round(r2(yt, pr["base"]), 3), "r2_both": round(r2(yt, pr["both"]), 3), "gain": round(r2(yt, pr["both"]) - r2(yt, pr["base"]), 3), "lo": round(float(np.percentile(d, 2.5)), 3), "hi": round(float(np.percentile(d, 97.5)), 3)}
     print(out); return out
-ho = [class_holdout(Dm, Bm, tc, "get_off", "Pass rushers: get-off, train 2023-24, test 2025"),
-      class_holdout(D2, B2, trk2, "y", "Receivers: adjusted separation, train 2023-24, test 2025")]
+ho = []
+for yr in (2025, 2024, 2023):
+    ho.append(class_holdout(Dm, Bm, tc, "get_off", "Pass rushers: get-off, test class %d" % yr, test_year=yr))
+for yr in (2025, 2024, 2023):
+    ho.append(class_holdout(D2, B2, trk2, "y", "Receivers: adjusted separation, test class %d" % yr, test_year=yr))
 
 # %% [markdown]
 # ## 6. Figure: gain from tracking under every definition
