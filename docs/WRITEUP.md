@@ -47,7 +47,7 @@ The interval is a bootstrap over players (300 resamples). Both intervals include
 
 ## Step 4: which single numbers matter?
 
-Position matters a lot (a 300-pound tackle and a 250-pound edge differ in everything), so I remove the position mean from both the feature and the outcome and then compute a rank correlation. Strongest results among 14 listed in the notebook, with bootstrap 95% intervals (the notebook shows all 14, including four weak ones whose intervals reach zero):
+Position matters a lot (a 300-pound tackle and a 250-pound edge differ in everything), so I remove the position mean from both the feature and the outcome and then compute a rank correlation. Strongest results among 14 listed in the notebook, with bootstrap 95% intervals (the notebook shows all 14; the other five are weaker, and four of them have intervals that reach zero):
 
 | Feature | Rank correlation with get-off | 95% interval |
 |---|---|---|
