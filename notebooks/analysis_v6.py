@@ -20,7 +20,12 @@
 #
 # **Check of H3.** Split each player's games by game-week parity (odd weeks vs even weeks) and also into first and second half of the games. Correlate the residual speed of the two halves, apply Spearman-Brown to the parity split, and report all of it.
 #
-# **Order of work.** Pilot on 2 weeks of one season to test the code and the units. Then all data, once, with these definitions. Any change made after that is listed in the text.
+# **Order of work.** Pilot on weeks 1 and 2 of each season to test the code and the units. Then all data, once, with these definitions.
+#
+# **Changes made after the pilot (before the full run), because of what the pilot showed.**
+# 1. The pilot listed a center at 10.0 yards per second and a raw peak of 12.6, which is a tracking error, not a center. Rule added: a player-play is dropped if its sustained peak is above 11.5 yards per second, or above 1.15 times the player's own Combine top speed.
+# 2. The residual model uses the detailed position (C, G, T, DE, DT, OLB, CB, FS, SS and so on) instead of the 8 groups, because the pilot residuals still looked like role (long snappers and slot receivers).
+# The pilot stability numbers are not used anywhere in the text.
 
 # %%
 import os, glob, json, hashlib
@@ -28,7 +33,7 @@ import numpy as np, pandas as pd
 from scipy.stats import spearmanr
 from sklearn.linear_model import RidgeCV
 from sklearn.model_selection import GroupKFold
-PILOT = True  # pilot run: 2 weeks of the 2023 season only; set to False for the full run
+PILOT = False  # the pilot (2 weeks per season, commit 3fea21e) set this to True
 ROOT = os.environ.get("BDB_ROOT", "/kaggle/input")
 files = sorted(glob.glob(ROOT + "/**/*.csv", recursive=True))
 rd = lambda n, **kw: pd.read_csv([p for p in files if os.path.basename(p) == n][0], **kw)
@@ -84,6 +89,10 @@ for season in (2023, 2024, 2025):
     rows.append(pk); print(season, "rows", len(g), "player-plays", len(pk)); del g
 PK = pd.concat(rows, ignore_index=True).merge(wk.reset_index(), on=["game_id", "season"]).merge(pl[["nfl_id", "display_name", "nfl_position", "grp"]], on="nfl_id")
 PK = PK[PK.frames >= 20]  # at least 2 seconds after the snap
+PK = PK.merge(comb[["nfl_id", "comb_top"]], on="nfl_id", how="left")
+bad = (PK.peak > 11.5) | (PK.peak > 1.15 * PK.comb_top)
+print("dropped as tracking errors: %d of %d player-plays (%.2f%%)" % (bad.sum(), len(PK), 100 * bad.mean()))
+PK = PK[~bad].drop(columns="comb_top")
 print("player-plays:", len(PK), "players:", PK.nfl_id.nunique())
 print("per-play peak quantiles:", PK.peak.quantile([.5, .9, .99, 1]).round(2).to_dict())
 
@@ -125,7 +134,7 @@ H2 = pd.DataFrame(H2).sort_values("share", ascending=False); print(H2.round(3).t
 
 # %%
 def residuals(G, feats, seed=0):
-    X = G[feats].copy(); X = pd.concat([X, pd.get_dummies(G.grp, dtype=float)], axis=1)
+    X = G[feats].copy(); X = pd.concat([X, pd.get_dummies(G.nfl_position, dtype=float)], axis=1)
     X = X.fillna(X.median()).fillna(0.0); X = (X - X.mean()) / X.std(ddof=0).replace(0, 1)
     y = G.game_top.values; pred = np.zeros(len(G))
     for tr, te in GroupKFold(10).split(X, y, G.nfl_id.values):
@@ -158,7 +167,7 @@ print(pd.DataFrame(STAB).round(3).to_string(index=False))
 SENS = []
 for k in (3, 5, 10):
     for mp in ((10, 20) if PILOT else (60, 100, 200)):
-        Gs = table(PK, k, mp).merge(comb, on="nfl_id").merge(pl[["nfl_id", "grp"]], on="nfl_id")
+        Gs = table(PK, k, mp).merge(comb, on="nfl_id").merge(pl[["nfl_id", "grp", "nfl_position"]], on="nfl_id")
         if len(Gs) < 20: continue
         Gs["pred"] = residuals(Gs, FEATS); st = split_stab(PK, Gs, "parity", k); st.update(k=k, min_plays=mp); SENS.append(st)
 SENS = pd.DataFrame(SENS); print(SENS[["k", "min_plays", "n", "raw_sb", "resid_sb", "resid_sb_lo", "resid_sb_hi"]].round(3).to_string(index=False))
@@ -174,9 +183,48 @@ print("Slower in games than the Combine numbers predict:"); print(ex.tail(8)[col
 print("Highest share of Combine top speed:"); print(G.sort_values("share", ascending=False).head(5)[cols].round(2).to_string(index=False))
 print("Players with game top speed above Combine top speed: %d of %d" % ((G.gap > 0).sum(), len(G)))
 
+# %% [markdown]
+# ## 7. Figures (saved as files in the notebook output)
+
+# %%
+import matplotlib; matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+MPH = 2.0455  # yards per second to miles per hour
+COL = {"WR": "#2B6CB0", "DB": "#38A169", "RB": "#D69E2E", "TE": "#805AD5", "QB": "#A0AEC0", "LB": "#DD6B20", "DL": "#C53030", "OL": "#4A5568", "OTHER": "#CBD5E0"}
+fig, ax = plt.subplots(figsize=(8.6, 6.6))
+lim = (G.comb_top.min() * MPH - 0.5, G.comb_top.max() * MPH + 0.5)
+ax.plot([10, 24], [10, 24], color="k", lw=1, ls="--"); ax.text(18.2, 19.3, "game speed = Combine speed", rotation=33, fontsize=9)
+for gname, s_ in G.groupby("grp"):
+    ax.scatter(s_.comb_top * MPH, s_.game_top * MPH, s=16, alpha=.75, color=COL.get(gname, "#999"), label="%s (%d)" % (gname, len(s_)))
+lab = pd.concat([ex.head(4), ex.tail(4)])
+for _, r_ in lab.iterrows():
+    ax.annotate(r_.display_name + " (" + r_.nfl_position + ")", (r_.comb_top * MPH, r_.game_top * MPH), fontsize=7.5, xytext=(4, 3), textcoords="offset points")
+ax.set_xlabel("Top speed in the Combine 40-yard dash (mph)"); ax.set_ylabel("Top speed in NFL games, mean of 5 fastest plays (mph)")
+ax.set_title("Almost every rookie is slower in games than at the Combine,\nand the gap depends on position", fontsize=11)
+ax.legend(fontsize=8, frameon=False, loc="upper left", ncol=2); ax.set_xlim(*(max(lim[0], 14), 24)); ax.set_ylim(6, 24)
+for sp in ("top", "right"): ax.spines[sp].set_visible(False)
+plt.tight_layout(); plt.savefig("fig_main_v6.png", dpi=130); plt.close()
+
+fig, ax = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.2, 1]})
+Hs = H2.sort_values("share")
+ax[0].barh(Hs.group, Hs.share * 100, color=[COL.get(g_, "#999") for g_ in Hs.group]); 
+ax[0].errorbar(Hs.share * 100, range(len(Hs)), xerr=[(Hs.share - Hs.lo) * 100, (Hs.hi - Hs.share) * 100], fmt="none", color="k", capsize=3)
+ax[0].set_xlabel("Game top speed as % of Combine top speed (mean, 95% bootstrap interval)"); ax[0].set_xlim(40, 105)
+for i, (n_, v_) in enumerate(zip(Hs.n, Hs.share)): ax[0].text(41, i, "n=%d" % n_, va="center", fontsize=8, color="w")
+ax[0].set_title("Share of the Combine ceiling reached in games", fontsize=10)
+St = pd.DataFrame(STAB); xs = np.arange(len(St)); w = .35
+ax[1].bar(xs - w / 2, St.raw_sb, w, color="#A0AEC0", label="Game top speed (raw)")
+ax[1].bar(xs + w / 2, St.resid_sb, w, color="#2B6CB0", label="Residual: faster than Combine numbers predict")
+ax[1].errorbar(xs + w / 2, St.resid_sb, yerr=[St.resid_sb - St.resid_sb_lo, St.resid_sb_hi - St.resid_sb], fmt="none", color="k", capsize=3)
+ax[1].set_xticks(xs); ax[1].set_xticklabels(["Odd vs even weeks", "First vs second half"]); ax[1].set_ylim(0, 1.05); ax[1].axhline(.5, color="k", lw=.8, ls=":")
+ax[1].set_ylabel("Split-half reliability (Spearman-Brown)"); ax[1].legend(fontsize=8, frameon=False, loc="lower right"); ax[1].set_title("Is it stable from week to week?", fontsize=10)
+for a_ in ax:
+    for sp in ("top", "right"): a_.spines[sp].set_visible(False)
+plt.tight_layout(); plt.savefig("fig_position_stability_v6.png", dpi=130); plt.close()
+print("figures saved:", [f for f in os.listdir(".") if f.endswith(".png")])
+
 # %%
 res = dict(pilot=PILOT, n_players=int(len(G)), h1_rho=float(rho), h2=H2.round(4).to_dict("records"), stab=STAB, sens=SENS.round(4).to_dict("records"),
-           examples_up=ex.head(8)[cols].round(3).to_dict("records"), examples_down=ex.tail(8)[cols].round(3).to_dict("records"),
-           points=G[["display_name", "nfl_position", "grp", "comb_top", "game_top", "resid", "plays"]].round(3).to_dict("records"))
+           examples_up=ex.head(8)[cols].round(3).to_dict("records"), examples_down=ex.tail(8)[cols].round(3).to_dict("records"))
 js = json.dumps(res, default=float); h = hashlib.sha256(js.encode()).hexdigest(); print("sha256:", h)
 open("results_v6.json", "w").write(js)
