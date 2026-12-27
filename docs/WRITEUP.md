@@ -6,14 +6,12 @@
 
 A pass rusher wins or loses the snap in the first second. Scouts watch the 40-yard dash, the 10-yard split, the vertical and the broad jump as proxies for that first step. The new Combine tracking data (x, y, speed, acceleration at 10 Hz) shows how a player moves, not only how long it took. The question for this submission: **does that extra detail help predict how quickly a rookie pass rusher gets off the ball in real NFL games?**
 
-If it did, a team could scout the first 2 seconds of a drill and not only the finish time. If it did not, we learn that the existing numbers already capture the signal, and teams can stop looking for it in the tracking.
-
 ## Data and link between Combine and NFL
 
 - **Combine side:** `combine_results.csv` (stopwatch times, jumps, height, weight, arm length), `combine_tracking.csv` (463,189 rows, 40-yard dash and position drills), `players.csv` (position, draft pick).
 - **NFL side:** `player_play.csv`. For every pass-rush snap it has `player_get_off` (seconds, lower is faster) and `time_to_pressure`. I average `player_get_off` over a player's snaps, and I define the pressure rate as the share of rush snaps with a recorded `time_to_pressure`.
 - **Link:** the same `nfl_id` in both. Rookies from the 2023, 2024 and 2025 Combines, matched to their rookie-season games.
-- **Who is in the sample:** DE, DT, NT and OLB with at least 50 recorded pass-rush snaps. This gives 103 players (median 263 snaps). The sample is small because only part of the 510 rookies rush the passer often enough.
+- **Who is in the sample:** DE, DT, NT and OLB with at least 50 recorded pass-rush snaps. This gives 103 players (median 263 snaps).
 
 ## Step 1: build and check features from the tracking
 
@@ -27,7 +25,7 @@ A first version of this code was wrong. It summed the per-frame distance column,
 | Tracked 40 time vs official 40 time | correlation 0.935, tracking about 0.21 s slower on average |
 | Tracked 10-yard time vs official 10-yard split | correlation 0.606, tracking about 0.26 s slower |
 
-The 0.2 s gap is expected: the official time starts at the start signal, my start is the first frame with real movement. The 10-yard time is noisier, because a small error at the start is a large share of a short time.
+The 0.2 s gap is expected: the official clock starts at the signal, mine at the first real movement.
 
 ## Step 2: how reliable is the outcome?
 
@@ -66,7 +64,7 @@ Position matters a lot (a 300-pound tackle and a 250-pound edge differ in everyt
 | Run-the-hoop drill, distance at 2 s | -0.30 | [-0.47, -0.13] |
 | Four-bag agility, speed at 2 s | -0.25 | [-0.40, -0.09] |
 
-Within a position, heavier players get off slower, and faster or more explosive players get off faster. This matches what a scout expects. The two best tracking features come from drills where the player moves in a pattern, and they are real but weaker than weight and the official 10-yard split.
+Within a position, heavier players get off slower, and faster or more explosive players get off faster. This matches what a scout expects.
 
 ## Step 5: would it help a scout?
 
@@ -77,7 +75,7 @@ I rank players by their out-of-fold predicted get-off, split them into four grou
 | Stopwatch + size + draft | 0.166 | [0.128, 0.203] |
 | Stopwatch + size + draft + tracking | 0.159 | [0.118, 0.197] |
 
-Both models separate fast from slow rushers by about 0.16 s, which is large next to a typical spread of 0.1 s (standard deviation). Adding tracking does not make the separation larger.
+Both models separate fast from slow rushers by about 0.16 s. Adding tracking does not make the separation larger.
 
 ## Extra analysis added after the first result
 
@@ -114,7 +112,7 @@ The extra checks are in Version 2 of the notebook (the checks are printed there 
 ## What this means for a team
 
 1. **Weight and the official numbers already carry most of the usable signal for get-off.** A scout who knows a player's position, weight and 10-yard split knows most of what the tracking can tell them.
-2. **Tracking can still be used as a check.** The tracked 40 matches the stopwatch (0.935), so tracking can validate a time that looks odd, or provide a time where the stopwatch is missing.
+2. **Tracking can still check a stopwatch time** (tracked 40 matches it, 0.935).
 3. **Do not expect a pressure model from this.** The pressure rate is not reliable enough (0.36 split-half) at this sample size.
 
 ## Limitations
@@ -122,15 +120,9 @@ The extra checks are in Version 2 of the notebook (the checks are printed there 
 - **Small sample.** 103 players. The intervals are wide, and a small real gain from tracking could be hiding inside them. The result is "no evidence of a gain", not "proof of no gain".
 - **Rookie season only.** Players are matched to their first NFL games. Team scheme, role and opponents are not controlled.
 - **Outcome definition.** I use the `player_get_off` column as supplied. I did not check how it was measured, and the sample only has snaps where it was recorded.
-- **Selection.** Players need 50 recorded pass-rush snaps, so players who rushed rarely are left out.
 - **Drill features.** Not every player ran every drill. I only keep features available for at least 70% of the sample and fill gaps with the median inside each cross-validation fold.
 - **No causal claim.** These are associations in a small group of rookies.
-- **Football depth.** I did not use film or scheme information. A coach would add context (alignment, stunts, double teams) that this analysis cannot see.
 
 ## Reproducibility
 
 All numbers come from the public notebook, which runs end to end on the competition data in about a minute. Version 1 is the first analysis (Steps 1 to 5). Version 2 adds the extra checks. The code and this text are in the repository https://github.com/niki4on/bdb2027-combine-to-nfl. The notebook prints a SHA-256 of its results file so the numbers in this text can be checked against a run.
-
-## Next steps
-
-With more seasons, the same method could be rerun on more players, which would narrow the intervals. A model that uses the whole speed curve instead of a few summary numbers is the natural next test, but it needs more players than 103 to be worth trying.
