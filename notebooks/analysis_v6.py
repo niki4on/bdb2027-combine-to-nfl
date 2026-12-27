@@ -184,6 +184,37 @@ print("Highest share of Combine top speed:"); print(G.sort_values("share", ascen
 print("Players with game top speed above Combine top speed: %d of %d" % ((G.gap > 0).sum(), len(G)))
 
 # %% [markdown]
+# ## 6b. Added after the first full run (not in the plan above)
+# The first full run (version 9 of this notebook) showed a residual reliability of 0.85 by odd and even weeks. A reviewer can object that this is role, not athletic ability: a player who is used on long routes or in deep coverage will show a high residual in every week. Three extra checks, all run once and all shown:
+# (a) the same residual in different seasons, where the situation changes; (b) the stability for WR, DB, TE and LB only, where top speed is part of the job; (c) named examples within WR and DB.
+
+# %%
+def boot_sp(a, b, B=500, seed=3):
+    r = np.random.default_rng(seed); n = len(a); v = []
+    for _ in range(B):
+        i = r.integers(0, n, n); v.append(spearmanr(a[i], b[i])[0])
+    return spearmanr(a, b)[0], *np.percentile(v, [2.5, 97.5])
+ST = PK.groupby(["nfl_id", "season"]).peak.agg(plays="size", v=lambda x: topk(x, 5)).reset_index()
+ST = ST[ST.plays >= 50].merge(G[["nfl_id", "pred", "grp"]], on="nfl_id"); ST["r"] = ST.v - ST.pred
+W = ST.pivot(index="nfl_id", columns="season", values="r"); WV = ST.pivot(index="nfl_id", columns="season", values="v")
+SEAS = []
+for a_, b_ in ((2023, 2024), (2024, 2025), (2023, 2025)):
+    if a_ in W and b_ in W:
+        m_ = W[[a_, b_]].dropna()
+        if len(m_) >= 15:
+            rr_, lo_, hi_ = boot_sp(m_[a_].values, m_[b_].values); rv_ = spearmanr(WV.loc[m_.index, a_], WV.loc[m_.index, b_])[0]
+            SEAS.append(dict(seasons="%d vs %d" % (a_, b_), n=len(m_), resid_rho=rr_, lo=lo_, hi=hi_, raw_rho=rv_))
+SEAS = pd.DataFrame(SEAS); print("Residual speed in different seasons (50+ plays in both):"); print(SEAS.round(3).to_string(index=False))
+SK = G[G.grp.isin(["WR", "DB", "TE", "LB"])].copy()
+SK["pred"] = residuals(SK, FEATS); SKSTAB = split_stab(PK, SK, "parity"); SKSTAB2 = split_stab(PK, SK, "first vs second half")
+print("WR, DB, TE, LB only (n=%d):" % len(SK)); print(pd.DataFrame([SKSTAB, SKSTAB2]).round(3).to_string(index=False))
+SK["resid"] = SK.game_top - SK.pred
+for gname in ("WR", "DB"):
+    e_ = SK[SK.grp == gname].sort_values("resid", ascending=False)
+    print(gname, "faster than predicted:"); print(e_.head(5)[["display_name", "nfl_position", "comb_top", "game_top", "share", "resid"]].round(2).to_string(index=False))
+    print(gname, "slower than predicted:"); print(e_.tail(5)[["display_name", "nfl_position", "comb_top", "game_top", "share", "resid"]].round(2).to_string(index=False))
+
+# %% [markdown]
 # ## 7. Figures (saved as files in the notebook output)
 
 # %%
@@ -224,7 +255,7 @@ plt.tight_layout(); plt.savefig("fig_position_stability_v6.png", dpi=130); plt.c
 print("figures saved:", [f for f in os.listdir(".") if f.endswith(".png")])
 
 # %%
-res = dict(pilot=PILOT, n_players=int(len(G)), h1_rho=float(rho), h2=H2.round(4).to_dict("records"), stab=STAB, sens=SENS.round(4).to_dict("records"),
+res = dict(seasons=SEAS.round(4).to_dict("records"), skill_stab=[SKSTAB, SKSTAB2], pilot=PILOT, n_players=int(len(G)), h1_rho=float(rho), h2=H2.round(4).to_dict("records"), stab=STAB, sens=SENS.round(4).to_dict("records"),
            examples_up=ex.head(8)[cols].round(3).to_dict("records"), examples_down=ex.tail(8)[cols].round(3).to_dict("records"))
 js = json.dumps(res, default=float); h = hashlib.sha256(js.encode()).hexdigest(); print("sha256:", h)
 open("results_v6.json", "w").write(js)
