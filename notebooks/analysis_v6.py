@@ -227,7 +227,7 @@ lim = (G.comb_top.min() * MPH - 0.5, G.comb_top.max() * MPH + 0.5)
 ax.plot([10, 24], [10, 24], color="k", lw=1, ls="--"); ax.text(18.2, 19.3, "game speed = Combine speed", rotation=33, fontsize=9)
 for gname, s_ in G.groupby("grp"):
     ax.scatter(s_.comb_top * MPH, s_.game_top * MPH, s=16, alpha=.75, color=COL.get(gname, "#999"), label="%s (%d)" % (gname, len(s_)))
-lab = pd.concat([ex.head(4), ex.tail(4)])
+exs = SK.sort_values("resid", ascending=False); lab = pd.concat([exs.head(4), exs.tail(4)])  # labelled: WR, DB, TE, LB
 for _, r_ in lab.iterrows():
     ax.annotate(r_.display_name + " (" + r_.nfl_position + ")", (r_.comb_top * MPH, r_.game_top * MPH), fontsize=7.5, xytext=(4, 3), textcoords="offset points")
 ax.set_xlabel("Top speed in the Combine 40-yard dash (mph)"); ax.set_ylabel("Top speed in NFL games, mean of 5 fastest plays (mph)")
