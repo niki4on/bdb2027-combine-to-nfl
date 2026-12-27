@@ -215,6 +215,117 @@ for gname in ("WR", "DB"):
     print(gname, "slower than predicted:"); print(e_.tail(5)[["display_name", "nfl_position", "comb_top", "game_top", "share", "resid"]].round(2).to_string(index=False))
 
 # %% [markdown]
+# ## 6c. Does the residual speed predict the next season, and is the stability role? (added after the first result)
+#
+# **Written after sections 1 to 8 were known, before any number of this section was computed.**
+#
+# The coordinator question behind it: a stable residual is only useful if it predicts something on the field, and part of its stability can be the player's role (long routes, deep zone, edge rush). Two tests.
+#
+# **Test A. Does the residual in season s predict the outcome in season s+1?**
+# * Residual speed in season s: the season's game top speed (mean of 5 fastest plays, 50 or more plays) minus the prediction from Combine speed, 40 time, weight and detailed position (the same cross-fitted model as above).
+# * Outcome for WR (primary): mean separation at pass forward over route snaps in season s+1, after removing what the play explains (route, coverage, cushion, formation, alignment, down, distance), at least 30 route snaps with separation. Secondary: WR and TE together.
+# * Outcome for DB (primary): mean expected points added per pass play in which the DB had a coverage assignment, after removing the play situation (alignment, coverage type, man or zone, formation, down, distance, field position, cushion, defence team), at least 50 such plays. Lower is better for the defence. This is a play-level team result, not an individual coverage grade: the data has no per-defender target. Secondary: the same without the team term.
+# * Pre-registered direction: WR positive (more separation), DB negative (less EPA allowed).
+# * Pairs: 2023 to 2024 and 2024 to 2025, stacked, one row per player and pair.
+# * Statistics: rank correlation with a bootstrap interval over players; the same after removing role and position from both sides (position, number of plays, share by alignment, share by route, share of man coverage, mean cushion in season s); and the gain in out-of-fold R2 of a ridge model (Combine features and role controls, with and without the residual), with a bootstrap interval. If the intervals include zero I will say that there is no link.
+#
+# **Test B. Is the stability role?** (i) Reliability of the residual inside each position group. (ii) Reliability inside each modal alignment (the alignment a player lines up in most often). (iii) Reliability after each play's peak speed is adjusted for what the play asked of the player (alignment, route, coverage, formation, down), so the number says who is fastest for the job he was given.
+
+# %%
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import cross_val_predict
+def adjust_for_context(df, col, cats, nums):
+    X = pd.get_dummies(df[cats].astype(str))
+    for c in nums: X[c] = pd.to_numeric(df[c], errors="coerce").astype(float)
+    X = X.fillna(X.median()).fillna(0.0); y = df[col].values
+    m = make_pipeline(StandardScaler(), RidgeCV(alphas=np.logspace(0, 4, 12)))
+    p = cross_val_predict(m, X.values, y, cv=GroupKFold(5), groups=df.nfl_id.values)
+    return y - p, 1 - ((y - p) ** 2).sum() / ((y - y.mean()) ** 2).sum()
+PPALL = rd("player_play.csv").merge(pl[["nfl_id", "nfl_position"]], on="nfl_id").merge(games[["game_id", "season", "week"]], on="game_id")
+CTX_COLS = ["lined_up_position", "route_ran", "team_coverage_man_zone", "team_coverage_type", "offense_formation", "receiver_alignment", "coverage_assignment", "down", "yards_to_go", "yardline_number", "in_motion_at_ball_snap", "cushion", "team_abbr"]
+PKX = PK.merge(PPALL[["game_id", "play_id", "nfl_id"] + [c for c in CTX_COLS if c in PPALL.columns]], on=["game_id", "play_id", "nfl_id"], how="left")
+print("player-plays with context:", len(PKX), "| with alignment:", int(PKX.lined_up_position.notna().sum()))
+
+# %% [markdown]
+# ### Test B: stability inside roles
+
+# %%
+cats = ["lined_up_position", "route_ran", "team_coverage_man_zone", "team_coverage_type", "offense_formation", "receiver_alignment"]
+nums = ["down", "yards_to_go", "yardline_number", "in_motion_at_ball_snap", "cushion"]
+PKX["peak_adj"], ctx_r2_speed = adjust_for_context(PKX, "peak", cats, nums)
+print("share of per-play peak speed explained by the play situation (cross-validated by player): %.3f" % ctx_r2_speed)
+P2 = PKX.assign(peak=PKX.peak_adj)
+G2 = G.copy(); G2["game_top"] = G2.nfl_id.map(P2.groupby("nfl_id").peak.apply(lambda x: topk(x, 5)))
+G2["pred"] = residuals(G2, FEATS)
+modal = PKX.groupby("nfl_id").lined_up_position.agg(lambda x: x.mode().iloc[0] if x.notna().any() else "NA"); G["role"] = G.nfl_id.map(modal); G2["role"] = G2.nfl_id.map(modal)
+rows = []
+def add(label, n, st): rows.append(dict(label=label, n=n, resid_sb=st["resid_sb"], lo=st["resid_sb_lo"], hi=st["resid_sb_hi"]))
+add("All players, raw peaks", len(G), split_stab(PK, G, "parity")); add("All players, peaks adjusted for the play", len(G2), split_stab(P2, G2, "parity"))
+for g_ in ["WR", "DB", "TE", "LB", "DL", "OL"]:
+    a_ = G[G.grp == g_]; b_ = G2[G2.grp == g_]
+    if len(a_) >= 15: add("Within %s, raw" % g_, len(a_), split_stab(PK, a_, "parity")); add("Within %s, adjusted for the play" % g_, len(b_), split_stab(P2, b_, "parity"))
+for r_, a_ in G.groupby("role"):
+    if len(a_) >= 20: add("Modal alignment %s, raw" % r_, len(a_), split_stab(PK, a_, "parity")); add("Modal alignment %s, adjusted" % r_, len(a_), split_stab(P2, G2[G2.role == r_], "parity"))
+RB = pd.DataFrame(rows); print(RB.round(3).to_string(index=False))
+
+# %% [markdown]
+# ### Test A: residual in season s against the outcome in season s+1
+
+# %%
+CTX_R = (["route_ran", "team_coverage_man_zone", "team_coverage_type", "offense_formation", "receiver_alignment"], ["cushion", "down", "yards_to_go", "yardline_number", "in_motion_at_ball_snap"])
+CTX_D = (["lined_up_position", "team_coverage_type", "team_coverage_man_zone", "offense_formation", "coverage_assignment"], ["down", "yards_to_go", "yardline_number", "cushion"])
+rec = PPALL[PPALL.nfl_position.isin(["WR", "TE"]) & PPALL.separation_at_pass_forward.notna()].copy()
+rec["y"], r2_ = adjust_for_context(rec, "separation_at_pass_forward", *CTX_R); print("receiver context R2: %.3f, route snaps %d" % (r2_, len(rec)))
+dbs = PPALL[PPALL.nfl_position.isin(["CB", "SS", "FS"]) & PPALL.coverage_assignment.notna() & PPALL.pass_result.notna() & (PPALL.play_nullified_by_penalty != "Y")].copy()
+dbs["y_team"], r2_a = adjust_for_context(dbs, "expected_points_added", CTX_D[0] + ["team_abbr"], CTX_D[1])
+dbs["y_noteam"], r2_b = adjust_for_context(dbs, "expected_points_added", *CTX_D); print("DB coverage plays %d, context R2 with team %.3f, without %.3f" % (len(dbs), r2_a, r2_b))
+def season_out(df, ycol, minn):
+    a_ = df.groupby(["nfl_id", "season"]).agg(n=(ycol, "size"), y=(ycol, "mean")).reset_index(); return a_[a_.n >= minn]
+OUT = {"WR": season_out(rec[rec.nfl_position == "WR"], "y", 30), "WRTE": season_out(rec, "y", 30), "DB_team": season_out(dbs, "y_team", 50), "DB_noteam": season_out(dbs, "y_noteam", 50)}
+# season-level speed residuals and role controls
+SL = PKX.groupby(["nfl_id", "season"]).agg(plays=("peak", "size"), v=("peak", lambda x: topk(x, 5)), vadj=("peak_adj", lambda x: topk(x, 5))).reset_index()
+SL = SL[SL.plays >= 50].merge(G[["nfl_id", "pred", "grp", "forty", "combine_weight", "comb_top"]], on="nfl_id").merge(G2[["nfl_id", "pred"]].rename(columns={"pred": "pred_adj"}), on="nfl_id")
+SL["resid"] = SL.v - SL.pred; SL["resid_adj"] = SL.vadj - SL.pred_adj
+top_al = PKX.lined_up_position.value_counts().index[:8]; top_rt = PKX.route_ran.value_counts().index[:8]
+RC = PKX.assign(man=(PKX.team_coverage_man_zone == "MAN_COVERAGE").astype(float)); RC = pd.concat([RC[["nfl_id", "season", "man", "cushion"]], pd.get_dummies(RC.lined_up_position.where(RC.lined_up_position.isin(top_al)), prefix="al", dtype=float), pd.get_dummies(RC.route_ran.where(RC.route_ran.isin(top_rt)), prefix="rt", dtype=float)], axis=1).groupby(["nfl_id", "season"]).mean().reset_index()
+SL = SL.merge(RC, on=["nfl_id", "season"], how="left"); ROLE = [c for c in SL.columns if c.startswith(("al_", "rt_"))] + ["man", "cushion"]
+SL["lplays"] = np.log(SL.plays)
+def pairs(O, groups):
+    o = O.rename(columns={"y": "y_next", "n": "n_next"}); o["season"] = o.season - 1
+    a = SL[SL.grp.isin(groups)].merge(o, on=["nfl_id", "season"]).merge(O.rename(columns={"y": "y_now", "n": "n_now"}), on=["nfl_id", "season"], how="left")
+    return a.reset_index(drop=True)
+def partial_resid(D, cols, y):
+    X = pd.concat([D[cols].astype(float), pd.get_dummies(D.grp, dtype=float)], axis=1); X = X.fillna(X.median()).fillna(0.0); X = (X - X.mean()) / X.std(ddof=0).replace(0, 1)
+    m = RidgeCV(alphas=np.logspace(0, 3, 10)).fit(X, y); return y - m.predict(X)
+def link(O, groups, label, spec="resid"):
+    D = pairs(O, groups)
+    if len(D) < 20: return None
+    x = D[spec].values; y = D.y_next.values; ids = D.nfl_id.values
+    rho = spearmanr(x, y)[0]; xr = partial_resid(D, ROLE + ["lplays"], x); yr = partial_resid(D, ROLE + ["lplays"], y); prho = spearmanr(xr, yr)[0]
+    persist = D[["y_now", "y_next"]].dropna(); pers = spearmanr(persist.y_now, persist.y_next)[0] if len(persist) > 10 else np.nan
+    up = np.unique(ids); r = np.random.default_rng(4); b1 = []; b2 = []; g1 = []
+    Xb = pd.concat([D[["forty", "combine_weight"]], D[ROLE + ["lplays"]], pd.get_dummies(D.grp, dtype=float)], axis=1); Xb = Xb.fillna(Xb.median()).fillna(0.0); Xb = (Xb - Xb.mean()) / Xb.std(ddof=0).replace(0, 1)
+    X2 = Xb.copy(); X2[spec] = (x - x.mean()) / x.std()
+    def oof(X):
+        p = np.zeros(len(D))
+        for tr, te in GroupKFold(5).split(X, y, ids): p[te] = RidgeCV(alphas=np.logspace(0, 3, 10)).fit(X.iloc[tr], y[tr]).predict(X.iloc[te])
+        return p
+    pb, p2 = oof(Xb), oof(X2); r2 = lambda p, idx: 1 - ((y[idx] - p[idx]) ** 2).sum() / ((y[idx] - y[idx].mean()) ** 2).sum()
+    allidx = np.arange(len(D)); gain = r2(p2, allidx) - r2(pb, allidx)
+    byp = {u: np.where(ids == u)[0] for u in up}
+    for _ in range(300):
+        idx = np.concatenate([byp[u] for u in r.choice(up, len(up))]); b1.append(spearmanr(x[idx], y[idx])[0]); b2.append(spearmanr(xr[idx], yr[idx])[0]); g1.append(r2(p2, idx) - r2(pb, idx))
+    return dict(label=label, spec=spec, pairs=len(D), players=len(up), rho=rho, rho_lo=np.percentile(b1, 2.5), rho_hi=np.percentile(b1, 97.5), partial_rho=prho, p_lo=np.percentile(b2, 2.5), p_hi=np.percentile(b2, 97.5),
+                gain=gain, g_lo=np.percentile(g1, 2.5), g_hi=np.percentile(g1, 97.5), outcome_persistence=pers)
+LINK = []
+for spec in ("resid", "resid_adj"):
+    for O, grp_, lab in [(OUT["WR"], ["WR"], "WR separation (primary)"), (OUT["WRTE"], ["WR", "TE"], "WR+TE separation"), (OUT["DB_team"], ["DB"], "DB EPA allowed, team term (primary)"), (OUT["DB_noteam"], ["DB"], "DB EPA allowed, no team term")]:
+        res_ = link(O, grp_, lab, spec)
+        if res_: LINK.append(res_)
+LINK = pd.DataFrame(LINK); print(LINK.round(3).to_string(index=False))
+
+# %% [markdown]
 # ## 7. Figures (saved as files in the notebook output)
 
 # %%
@@ -265,7 +376,7 @@ for i_ in range(0, len(pts), 900): print("P%d:" % (i_ // 900) + pts[i_:i_ + 900]
 print("labelled:", "|".join("%s,%s,%.2f,%.2f" % (r_.display_name, r_.nfl_position, r_.comb_top, r_.game_top) for _, r_ in lab.iterrows()))
 
 # %%
-res = dict(seasons=SEAS.round(4).to_dict("records"), skill_stab=[SKSTAB, SKSTAB2], pilot=PILOT, n_players=int(len(G)), h1_rho=float(rho), h2=H2.round(4).to_dict("records"), stab=STAB, sens=SENS.round(4).to_dict("records"),
+res = dict(role_rel=RB.round(4).to_dict("records"), link=LINK.round(4).to_dict("records"), seasons=SEAS.round(4).to_dict("records"), skill_stab=[SKSTAB, SKSTAB2], pilot=PILOT, n_players=int(len(G)), h1_rho=float(rho), h2=H2.round(4).to_dict("records"), stab=STAB, sens=SENS.round(4).to_dict("records"),
            examples_up=ex.head(8)[cols].round(3).to_dict("records"), examples_down=ex.tail(8)[cols].round(3).to_dict("records"))
 js = json.dumps(res, default=float); h = hashlib.sha256(js.encode()).hexdigest(); print("sha256:", h)
 open("results_v6.json", "w").write(js)
