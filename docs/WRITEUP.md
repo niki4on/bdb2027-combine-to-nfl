@@ -1,6 +1,6 @@
 # Who plays faster than the stopwatch said? Combine top speed against NFL game speed
 
-**Short answer.** A rookie reaches about 87% of his Combine top speed in NFL games if he is a receiver or defensive back, about 76% on the defensive line and about 71% on the offensive line. Within a position, the players who play faster than their Combine numbers predict are the same players in odd and even weeks (reliability 0.85) and in different seasons (rank correlation 0.42 to 0.63). So "plays faster than he tested" is a stable property of a player, not noise. I did not test whether it predicts production.
+**Short answer.** A rookie reaches about 87% of his Combine top speed in NFL games if he is a receiver or defensive back, about 76% on the defensive line and about 71% on the offensive line. Within a position, the players who play faster than their Combine numbers predict are the same players in odd and even weeks (reliability 0.85) and in different seasons (rank correlation 0.42 to 0.63). So "plays faster than he tested" is a stable property of a player, not noise. Part of the stability is role: after each play is adjusted for what it asked of the player, reliability falls from 0.85 to 0.77 and stays 0.67 to 0.71 inside WR and DB. I found no reliable link between the residual and the next season's receiver separation or coverage result.
 
 ## The football question
 
@@ -24,7 +24,7 @@ The notebook starts with a plan written before any game number was computed.
 
 **Metrics.** Combine top speed is the highest speed of the best 40-yard dash attempt. Game top speed is the mean of a player's 5 fastest plays, measured from the snap. A speed counts only if the player holds it for three consecutive frames, which removes tracking glitches. The **residual** is game top speed minus the prediction from Combine top speed, 40 time, weight and detailed position (ridge model, cross-fitted by player). It answers: who is faster in games than his Combine numbers say. Sample: rookies from the 2023, 2024 and 2025 classes with a tracked 40-yard dash and at least 100 tracked plays, 336 players. I ran a pilot on two weeks per season first.
 
-**Changes after the pilot** (the pilot showed a center at 10 yards per second, which is a tracking error): plays are dropped if the peak is above 11.5 yards per second or above 1.15 times the player's own Combine top speed (8 of 311,980 player-plays), and the residual model uses detailed positions. **Added after the first full run:** two checks for the objection that the residual is role and not ability (different seasons, and skill positions only). All of it is in the notebook.
+**Changes after the pilot** (the pilot showed a center at 10 yards per second, which is a tracking error): plays are dropped if the peak is above 11.5 yards per second or above 1.15 times the player's own Combine top speed (8 of 311,980 player-plays), and the residual model uses detailed positions. **Added after the first full run:** checks for the objection that the residual is role and not ability (different seasons, skill positions only, and a last section on role and production, written down before its numbers were computed). All of it is in the notebook.
 
 ## Result 1: almost nobody reaches the Combine number
 
@@ -75,6 +75,18 @@ Receivers and defensive backs with the highest and lowest residual among their p
 
 Two corners can both test at 23 mph, and one reaches 21 mph in games while the other reaches 18.
 
+## Result 3: is it role, and does it predict production?
+
+**Role.** The play situation (alignment, route, coverage, formation, down) explains 57% of the variance of a single play's peak speed (cross-validated by player). I removed it from every play and repeated the reliability. Across all 336 players it falls from 0.85 to **0.77** [0.71, 0.82]. Inside WR it is 0.87 raw and 0.67 [0.46, 0.81] adjusted, inside DB 0.84 and 0.71 [0.54, 0.82], inside the defensive line 0.83 and 0.78. By most common alignment (adjusted): cornerback 0.75, edge 0.90, guard 0.90, high safety 0.73, wide receiver 0.62. So role explains part of the stability, not most of it.
+
+**Production.** I tested whether the residual in one season predicts the next season (2023 to 2024 and 2024 to 2025, stacked). Outcomes: WR separation at pass forward (62 pairs, 43 players, adjusted for route, coverage, cushion and formation) and, for DBs, expected points added on pass plays where the player had a coverage assignment (51 pairs, 40 players). The data has no per-defender target, so the DB outcome is a team play result and a weak measure. Pre-registered direction: WR positive, DB negative.
+
+- WR: rank correlation 0.08 [-0.16, 0.34]; WR and TE together 0.21 [-0.05, 0.40].
+- DB: -0.04 [-0.33, 0.30] (right sign, no signal), -0.09 [-0.40, 0.24] without the team term.
+- With role and position controls the partial correlations are -0.02 (WR), 0.11 (WR+TE) and -0.05 (DB). The out-of-fold R2 gain from adding the residual is zero or negative (WR -0.013 [-0.022, -0.004]).
+
+**No link in the pre-registered test.** One variant, where the residual itself is first adjusted for role, shows WR 0.30 [0.05, 0.50] (partial 0.27), but the R2 gain is 0.04 [-0.03, 0.07], it came after the null, and the sample is 43 players. I treat it as a lead for more seasons, not as a finding. The stability stands; its link to production is not shown.
+
 ## What a team can do with it
 
 1. **Read a Combine speed with a position benchmark.** A DB at 93% of his Combine speed (Battle, Banks) shows his speed on the field. A DB at 77 to 78% (Devonshire, Hardy) does not, and the stopwatch alone cannot tell a scout why: coverage role, technique or opportunity.
@@ -83,8 +95,8 @@ Two corners can both test at 23 mph, and one reaches 21 mph in games while the o
 
 ## Limitations
 
-- **Top speed is not football skill.** I did not test whether the residual predicts separation, coverage results or pressure. That is the next step and is not shown here.
-- **Role and opportunity.** The residual includes how a player is used. The season check lowers this concern but cannot remove it, especially for linemen and for edge rushers listed as linebackers.
+- **Top speed is not football skill.** The residual did not predict next-season receiver separation or coverage results (samples of 43 and 40 players, wide intervals, so a small link is not excluded). The earlier pass-rush test was also null.
+- **Role and opportunity.** The residual includes how a player is used. The season check and the play adjustment lower this concern but cannot remove it, especially for linemen and for edge rushers listed as linebackers.
 - **Small groups.** TE (21) and LB (18) have wide intervals.
 - **Rookies only.** The data has rookie classes 2023 to 2025. Combine top speed comes from the 40-yard dash only.
 - **Tracking errors.** I removed 8 implausible player-plays by a rule fixed before the full run.
@@ -92,4 +104,4 @@ Two corners can both test at 23 mph, and one reaches 21 mph in games while the o
 
 ## Reproducibility
 
-Every number comes from the public notebook (https://www.kaggle.com/code/mykytaalkhanov/combine-tracking-vs-pass-rush-get-off), which runs end to end in about 75 seconds and prints the tables and a SHA-256 of its results file. Figures 2 and 3 are redrawn from the printed numbers by `tools/make_figs_v6.py` in https://github.com/niki4on/bdb2027-combine-to-nfl. Figure 1 and the null result come from version 8 of the same notebook (choose it in the version history; code also in the repository as analysis_v5). Version 11 is the one for this question (analysis_v6).
+Every number comes from the public notebook (https://www.kaggle.com/code/mykytaalkhanov/combine-tracking-vs-pass-rush-get-off), which runs end to end in about 75 seconds and prints the tables and a SHA-256 of its results file. Figures 2 and 3 are redrawn from the printed numbers by `tools/make_figs_v6.py` in https://github.com/niki4on/bdb2027-combine-to-nfl. Figure 1 and the null result come from version 8 of the same notebook (choose it in the version history; code also in the repository as analysis_v5). Version 12 is the one for this question (analysis_v6).
