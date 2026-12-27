@@ -1,133 +1,95 @@
-# Does Combine movement tracking add anything to the stopwatch for pass rushers?
+# Who plays faster than the stopwatch said? Combine top speed against NFL game speed
 
-**Short answer.** Combine tracking agrees with the official stopwatch (r = 0.935 for the 40), but it does not predict NFL performance better than the stopwatch, size and draft slot already do. I tested this for 103 pass rushers and for 112 receivers, in 17 checks and 3 hold-out splits. The result is a null result, and I report it with its uncertainty.
+**Short answer.** A rookie reaches about 87% of his Combine top speed in NFL games if he is a receiver or defensive back, about 76% on the defensive line and about 71% on the offensive line. Within a position, the players who play faster than their Combine numbers predict are the same players in odd and even weeks (reliability 0.85) and in different seasons (rank correlation 0.42 to 0.63). So "plays faster than he tested" is a stable property of a player, not noise. I did not test whether it predicts production.
 
 ## The football question
 
-A pass rusher wins or loses the snap in the first second. Scouts watch the 40-yard dash, the 10-yard split, the vertical and the broad jump as proxies for that first step. The new Combine tracking data (x, y, speed, acceleration at 10 Hz) shows how a player moves, not only how long it took. The question for this submission: **does that extra detail help predict how quickly a rookie pass rusher gets off the ball in real NFL games?**
+A scout reads a Combine speed number as a ceiling. A coach wants to know how much of that ceiling shows up on Sundays, and for whom. For each rookie I compare two numbers: top speed in the Combine 40-yard dash and top speed in NFL games. Next Gen Stats already publish game top speeds in mph every week (for example [the fastest ball carriers](https://www.foxsports.com/stories/nfl/who-10-fastest-players-nfl-next-gen-stats-era)). The Combine tracking makes it possible to put a rookie's own Combine number next to his game number.
 
-## Data and link between Combine and NFL
+## Why I look at games: the first result was a null result
 
-- **Combine side:** `combine_results.csv` (stopwatch times, jumps, height, weight, arm length), `combine_tracking.csv` (463,189 rows, 40-yard dash and position drills), `players.csv` (position, draft pick).
-- **NFL side:** `player_play.csv`. For every pass-rush snap it has `player_get_off` (seconds, lower is faster) and `time_to_pressure`. I average `player_get_off` over a player's snaps, and I define the pressure rate as the share of rush snaps with a recorded `time_to_pressure`.
-- **Link:** the same `nfl_id` in both. Rookies from the 2023, 2024 and 2025 Combines, matched to their rookie-season games.
-- **Who is in the sample:** DE, DT, NT and OLB with at least 50 recorded pass-rush snaps. This gives 103 players (median 263 snaps).
-
-## Step 1: build and check features from the tracking
-
-For each drill attempt I take the start as the first frame above 1 yard/second. From there I compute speed at 1 and 2 seconds, peak speed, distance covered at 2 seconds, and (for the dash) the time to 5, 10, 20, 30 and 40 yards using the straight-line distance from the start point. For each player and drill I keep the attempt with the highest peak speed (the fastest time for the dash).
-
-A first version of this code was wrong. It summed the per-frame distance column, which never reached 40 yards, and produced a 40 time for only 11 of 418 players. I replaced it with the straight-line distance and checked it against the official numbers:
-
-| Check | Result |
-|---|---|
-| Players with a tracked 40-yard time | 355 |
-| Tracked 40 time vs official 40 time | correlation 0.935, tracking about 0.21 s slower on average |
-| Tracked 10-yard time vs official 10-yard split | correlation 0.606, tracking about 0.26 s slower |
-
-The 0.2 s gap is expected: the official clock starts at the signal, mine at the first real movement.
-
-## Step 2: how reliable is the outcome?
-
-I split each player's games into odd and even game ids and correlated the two halves, with the Spearman-Brown correction. Get-off is stable: **0.87**. Pressure rate is not: **0.36**. So get-off is a good target, and pressure rate is mostly noise at this sample size. I report both, but I trust the get-off result more.
-
-## Step 3: does tracking add information?
-
-Two ridge-regression models, each scored by 5-fold cross-validation repeated 10 times (out-of-fold R²). The outcome is standardised, so R² is the share of variance explained.
-
-- **Stopwatch + size + draft:** 40 time, 10-yard split, vertical, broad jump, 3-cone, shuttle, weight, height, arm length, draft pick, position.
-- **Stopwatch + size + draft + tracking:** the same plus the tracking features (dash and drills).
-
-| Outcome | Stopwatch + size + draft | With tracking | Gain from tracking (95% interval) |
-|---|---|---|---|
-| Get-off time | 0.478 | 0.471 | -0.006 [-0.066, 0.052] |
-| Pressure rate | 0.226 | 0.253 | +0.027 [-0.034, 0.096] |
-
-The interval is a bootstrap over players (300 resamples). Both intervals include zero. **Adding the tracking features to the stopwatch model changes nothing I can distinguish from noise.**
-
-## Step 4: which single numbers matter?
-
-Position matters a lot (a 300-pound tackle and a 250-pound edge differ in everything), so I remove the position mean from both the feature and the outcome and then compute a rank correlation. Strongest results among 14 listed in the notebook, with bootstrap 95% intervals (the notebook shows all 14; the other five are weaker, and four of them have intervals that reach zero):
-
-| Feature | Rank correlation with get-off | 95% interval |
-|---|---|---|
-| Combine weight | +0.53 | [0.39, 0.64] |
-| 10-yard split (official) | +0.39 | [0.17, 0.56] |
-| Broad jump | -0.37 | [-0.53, -0.17] |
-| 40 time (official) | +0.36 | [0.15, 0.54] |
-| Run-the-hoop drill, distance at 2 s | -0.30 | [-0.45, -0.13] |
-| Run-the-hoop drill, speed at 2 s | -0.28 | [-0.47, -0.07] |
-| Four-bag agility, speed at 2 s | -0.25 | [-0.41, -0.09] |
-| Body-control drill, distance at 2 s | -0.24 | [-0.41, -0.03] |
-| Vertical | -0.22 | [-0.42, -0.00] |
-
-Within a position, heavier players get off slower, and faster or more explosive players get off faster. This matches what a scout expects.
-
-## Step 5: would it help a scout?
-
-I rank players by their out-of-fold predicted get-off, split them into four groups, and compare the actual get-off of the predicted-slowest group with the predicted-fastest group.
-
-| Model | Actual gap, slowest minus fastest group (s) | 95% interval |
-|---|---|---|
-| Stopwatch + size + draft | 0.166 | [0.131, 0.205] |
-| Stopwatch + size + draft + tracking | 0.159 | [0.118, 0.198] |
-
-Both models separate fast from slow rushers by about 0.16 s. Adding tracking does not make the separation larger.
-
-## Extra analysis added after the first result
-
-Steps 1 to 5 are my first result. After seeing it I added more checks, so read them as robustness checks, not as a second independent test. Order of work, so nothing is hidden: (1) the first result above; (2) the same method under 7 sample definitions and 2 outcomes; (3) an adjustment of the outcome for play context; (4) receivers; (5) a hold-out by draft class. In step 5 I ran the 2025 split first and saw it, then added 2024 and 2023 so that no single split decides. I did not change the model or the features after seeing any result. Every variant I ran is in Figure 1 and in the notebook.
+I first asked a different question: does Combine tracking predict NFL results better than the stopwatch, size and draft slot? I tested pass-rush get-off (103 players), pressure rate and receiver separation (112 players) with cross-validation, bootstrap intervals and a hold-out by draft class. Figure 1 shows all 17 checks: 14 intervals include zero, the other 3 are negative. The Combine tracking agrees with the stopwatch (tracked 40 time against official 40 time: correlation 0.935), but it adds nothing to it as a predictor of those outcomes. That sent me to the game tracking, where the same rookies move at full NFL speed.
 
 ![Figure 1](docs/fig_gains.png)
 
-**Figure 1.** Gain in out-of-fold R² from adding tracking, for all 17 checks. 14 intervals include zero. The 3 that exclude zero are all negative.
+**Figure 1.** Gain in out-of-fold R² from adding Combine tracking to stopwatch, size and draft slot. All 17 checks of the earlier analysis (version 8 of the public notebook, also analysis_v5 in the repository).
 
-**Play context.** A rusher's average get-off depends on the situation: down, distance, formation, coverage, blitzing. I fitted a ridge model of get-off on this context (R² 0.20, cross-validated by player) and used the residual as the outcome. Split-half reliability falls from 0.87 to 0.64, and the stopwatch model explains almost nothing of it (R² 0.059). Tracking again adds nothing: -0.045 [-0.084, -0.002]. So most of what the stopwatch predicts for raw get-off is position and size, not a quality of the rusher.
+## Plan written before the numbers
 
-**Receivers.** For WR and TE I took `separation_at_pass_forward` on route snaps (46,656 snaps, 143 players) and adjusted it for route, coverage, cushion and formation. Route-drill features from the tracking were turn angle, break speed and speed regained after the break. Adjusted separation has reliability 0.52. Result for players with 50+ route snaps:
+The notebook starts with a plan written before any game number was computed.
 
-| Group | Players | R² stopwatch + size + draft | R² with tracking | Gain (95% interval) |
+- **H1.** Game top speed rises with Combine top speed within a position (rank correlation above 0.3).
+- **H2.** The share of Combine speed reached in games is highest for WR and DB and lowest for OL and DL.
+- **H3.** The part of game speed that Combine speed, 40 time, weight and position do not explain is stable from week to week (reliability above 0.5). If not, it is noise.
+
+**Metrics.** Combine top speed is the highest speed of the best 40-yard dash attempt. Game top speed is the mean of a player's 5 fastest plays, measured from the snap. A speed counts only if the player holds it for three consecutive frames, which removes tracking glitches. The **residual** is game top speed minus the prediction from Combine top speed, 40 time, weight and detailed position (ridge model, cross-fitted by player). It answers: who is faster in games than his Combine numbers say. Sample: rookies from the 2023, 2024 and 2025 classes with a tracked 40-yard dash and at least 100 tracked plays, 336 players. I ran a pilot on two weeks per season first.
+
+**Changes after the pilot** (the pilot showed a center at 10 yards per second, which is a tracking error): plays are dropped if the peak is above 11.5 yards per second or above 1.15 times the player's own Combine top speed (8 of 311,980 player-plays), and the residual model uses detailed positions. **Added after the first full run:** two checks for the objection that the residual is role and not ability (different seasons, and skill positions only). All of it is in the notebook.
+
+## Result 1: almost nobody reaches the Combine number
+
+![Figure 2](docs/fig_speed_main.png)
+
+**Figure 2.** One dot per rookie. Dashed line: game speed equals Combine speed. 335 of 336 players are below it. The one near the line is a center; I treat that point with caution.
+
+Rank correlation between Combine and game top speed, position removed: **0.49** [0.40, 0.56]. H1 holds: faster testers play faster.
+
+| Position | Players | Combine top speed (mph) | Game top speed (mph) | Share of Combine speed |
 |---|---|---|---|---|
-| WR and TE | 112 | 0.053 | 0.019 | -0.035 [-0.062, -0.006] |
-| WR only | 80 | 0.067 | 0.010 | -0.058 [-0.095, -0.011] |
+| WR | 68 | 22.8 | 19.9 | 87% |
+| DB | 84 | 22.6 | 19.6 | 87% |
+| TE | 21 | 21.5 | 17.9 | 83% |
+| LB (incl. OLB) | 18 | 21.7 | 17.6 | 81% |
+| DL | 61 | 20.3 | 15.4 | 76% |
+| OL | 84 | 19.3 | 13.7 | 71% |
 
-Bigger receivers get less separation (rank correlation with weight -0.36, with height -0.32). Tracking features have rank correlations of at most 0.16 in size (peak vertical-route speed), and 0.10 for break exit speed.
+H2 holds in the order I predicted. The 95% intervals are about one point wide, except for the small TE and LB groups (Figure 3, left). Receivers and defensive backs run close to their ceiling because their job asks for open-field speed. Linemen rarely get the space.
 
-**Hold-out by draft class.** Train on two rookie classes, test on the third.
+## Result 2: the part nobody predicted is stable
 
-| Test class | Pass rushers (n test) | R² stopwatch model | R² with tracking | Gain (95% interval) | Receivers gain |
-|---|---|---|---|---|---|
-| 2023 | 34 | 0.460 | 0.312 | -0.147 [-0.287, -0.031] | -0.035 |
-| 2024 | 33 | 0.429 | 0.290 | -0.139 [-0.337, -0.008] | -0.018 |
-| 2025 | 36 | 0.366 | 0.488 | +0.122 [0.017, 0.279] | -0.020 |
+![Figure 3](docs/fig_speed_groups.png)
 
-The 2025 pass-rusher split is the only result in this submission where tracking helps with an interval above zero. Two other classes give the opposite sign with intervals below zero, and the cross-validation over all 103 players gives -0.006. I read this as instability from about 35 test players per split, not as a finding. Tracking does not help receivers in any class.
+**Figure 3.** Left: share of the Combine ceiling reached in games. Right: stability of game top speed (grey) and of the residual (blue).
 
-![Figure 2](docs/fig_main.png)
+Split by odd and even weeks, the residual has reliability **0.85** [0.81, 0.88] (Spearman-Brown). First half against second half of a player's games: 0.83 [0.79, 0.87]. H3 holds. A residual could still be role: a player used on deep routes looks fast every week. Two checks:
 
-**Figure 2.** Left: single features for pass-rusher get-off (position removed). Right: the hold-out gains.
+- **Different seasons.** For players with 50 or more plays in both seasons, the rank correlation of the residual is 0.50 (2023 vs 2024, 107 players, [0.33, 0.64]), 0.63 (2024 vs 2025, 198 players, [0.53, 0.72]) and 0.42 (2023 vs 2025, 92 players, [0.21, 0.59]). The situation changed between seasons, and the residual mostly stayed.
+- **Skill positions only** (WR, DB, TE, LB, 191 players): reliability 0.86 [0.81, 0.90] by parity and 0.85 by halves.
 
-**Pressure rate** is the second outcome in Figure 1. Its reliability is below 0.4 in five of seven definitions (0.36 in the main sample), so I do not trust it as a target.
+The result does not depend on my choices: with the mean of the top 3, 5 or 10 plays and with 60, 100 or 200 minimum plays, the residual reliability is between 0.77 and 0.91 in all 9 variants (notebook, section 5).
 
-Everything in this text is produced by one notebook run (version 8 of the public notebook), which prints these tables and a SHA-256 of its results file.
+## Named examples
 
-## What this means for a team
+Receivers and defensive backs with the highest and lowest residual among their position group (three of each shown):
 
-1. **Weight and the official numbers already carry most of the usable signal for get-off.** A scout who knows position, weight and 10-yard split knows most of what tracking can tell. Do not pay for more drill tracking to rank pass rushers.
-2. **Do not use Combine tracking to rank receivers' separation.** Size explains the little that is predictable, and tracking route features add nothing in any class.
-3. **Tracking is useful as a check.** A tracked 40 matches the stopwatch (0.935), so it can flag a mistimed or unusual run.
-4. **Raw get-off mostly reflects position and role.** After adjusting for play context its reliability falls to 0.64, and a model of that adjusted number is weak. A team should compare rushers against context, not against raw averages.
-5. **Pressure rate is too noisy** (0.36 split-half) to build a model on at this sample size.
+| Player | Combine (mph) | Game (mph) | Share |
+|---|---|---|---|
+| Brian Thomas, WR | 23.6 | 21.6 | 92% |
+| Marvin Mims, WR | 22.8 | 21.3 | 93% |
+| Jordan Battle, S | 22.7 | 21.0 | 93% |
+| Deonte Banks, CB | 22.9 | 21.2 | 93% |
+| Justin Shorter, WR | 23.0 | 18.4 | 80% |
+| Jacob Cowing, WR | 22.8 | 19.1 | 84% |
+| M.J. Devonshire, CB | 22.9 | 17.7 | 77% |
+| Daequan Hardy, CB | 23.2 | 18.1 | 78% |
+
+Two corners can both test at 23 mph, and one reaches 21 mph in games while the other reaches 18.
+
+## What a team can do with it
+
+1. **Read a Combine speed with a position benchmark.** A DB at 93% of his Combine speed (Battle, Banks) shows his speed on the field. A DB at 77 to 78% (Devonshire, Hardy) does not, and the stopwatch alone cannot tell a scout why: coverage role, technique or opportunity.
+2. **Use game speed as a second number.** The residual is stable, and even the mean of a player's top 3 plays gives a reliability of 0.80, so a short sample already ranks players.
+3. **Look for the player the stopwatch undersold**, for example a linebacker or tight end with a residual above the position norm, before a contract or role decision.
 
 ## Limitations
 
-- **Small sample.** 103 pass rushers, 112 receivers, about 35 per hold-out split. The intervals are wide, and a small real gain from tracking could be hiding inside them. The result is "no evidence of a gain", not "proof of no gain".
-- **Rookie season only.** Players are matched to their first NFL games. Team scheme, role and opponents are not controlled.
-- **Outcome definition.** I use the `player_get_off` column as supplied. I did not check how it was measured, and the sample only has snaps where it was recorded.
-- **Drill features.** Not every player ran every drill. I only keep features available for at least 70% of the sample and fill gaps with the median inside each cross-validation fold.
-- **Choices made after seeing a result.** Listed in "Extra analysis". The 2025 class was seen before 2023 and 2024.
-- **No causal claim.** These are associations in a small group of rookies.
+- **Top speed is not football skill.** I did not test whether the residual predicts separation, coverage results or pressure. That is the next step and is not shown here.
+- **Role and opportunity.** The residual includes how a player is used. The season check lowers this concern but cannot remove it, especially for linemen and for edge rushers listed as linebackers.
+- **Small groups.** TE (21) and LB (18) have wide intervals.
+- **Rookies only.** The data has rookie classes 2023 to 2025. Combine top speed comes from the 40-yard dash only.
+- **Tracking errors.** I removed 8 implausible player-plays by a rule fixed before the full run.
+- **Choices after seeing results** are listed above. The earlier null result and its hold-out by draft class were seen before this question was chosen.
 
 ## Reproducibility
 
-All numbers come from the public notebook (https://www.kaggle.com/code/mykytaalkhanov/combine-tracking-vs-pass-rush-get-off), which runs end to end on the competition data in about a minute. The code and this text are in the repository https://github.com/niki4on/bdb2027-combine-to-nfl. The notebook prints a SHA-256 of its results file so the numbers in this text can be checked against a run.
+Every number comes from the public notebook (https://www.kaggle.com/code/mykytaalkhanov/combine-tracking-vs-pass-rush-get-off), which runs end to end in about 75 seconds and prints the tables and a SHA-256 of its results file. Figures 2 and 3 are redrawn from the printed numbers by `tools/make_figs_v6.py` in https://github.com/niki4on/bdb2027-combine-to-nfl. Figure 1 and the null result come from version 8 of the same notebook (choose it in the version history; code also in the repository as analysis_v5). Version 11 is the one for this question (analysis_v6).
